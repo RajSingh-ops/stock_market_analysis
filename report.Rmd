@@ -1,0 +1,285 @@
+---
+title: "Stock Market Analysis and ROI Comparison"
+author: "Stock Analysis Report"
+date: "`r Sys.Date()`"
+output:
+  html_document:
+    theme: flatly
+    toc: true
+    toc_float: true
+    toc_depth: 3
+    number_sections: true
+    fig_width: 10
+    fig_height: 5
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo    = TRUE,
+  warning = FALSE,
+  message = FALSE
+)
+
+for (pkg in c("ggplot2", "dplyr", "knitr", "scales")) {
+  if (!requireNamespace(pkg, quietly = TRUE)) install.packages(pkg)
+}
+library(ggplot2)
+library(dplyr)
+library(knitr)
+library(scales)
+```
+
+---
+
+# Introduction
+
+This report presents a comprehensive analysis of four major technology stocks traded on the NASDAQ:
+
+| Ticker | Company |
+|--------|---------|
+| **AAPL** | Apple Inc. |
+| **TSLA** | Tesla Inc. |
+| **GOOG** | Alphabet Inc. (Google) |
+| **AMZN** | Amazon.com Inc. |
+
+The analysis covers the period from **January 1, 2022** to the present date and focuses on:
+
+- Historical closing price trends
+- Descriptive statistics
+- Return on Investment (ROI) comparison across all four stocks
+
+> **Note:** No predictive or machine-learning models are used. All analysis is purely statistical and visual.
+
+---
+
+# Dataset
+
+The data was sourced from **Yahoo Finance** using the `quantmod` R package.  
+Each stock was downloaded as an `xts` (Extensible Time Series) object and converted to a standard R data frame before saving as CSV.
+
+## Loading Cleaned Data
+
+```{r load_data}
+stocks    <- c("AAPL", "TSLA", "GOOG", "AMZN")
+data_list <- list()
+
+for (ticker in stocks) {
+  path <- file.path("data", paste0(ticker, "_clean.csv"))
+  if (file.exists(path)) {
+    df             <- read.csv(path, stringsAsFactors = FALSE)
+    df$Date        <- as.Date(df$Date)
+    df$Ticker      <- ticker
+    data_list[[ticker]] <- df
+  } else {
+    message("File not found: ", path,
+            " — run data_download.R and data_cleaning.R first.")
+  }
+}
+
+all_stocks <- bind_rows(data_list)
+```
+
+## Dataset Overview
+
+```{r dataset_overview}
+if (nrow(all_stocks) > 0) {
+  summary_tbl <- all_stocks %>%
+    group_by(Ticker) %>%
+    summarise(
+      From       = as.character(min(Date)),
+      To         = as.character(max(Date)),
+      Rows       = n(),
+      Min_Close  = round(min(Close, na.rm = TRUE), 2),
+      Max_Close  = round(max(Close, na.rm = TRUE), 2),
+      Mean_Close = round(mean(Close, na.rm = TRUE), 2),
+      .groups    = "drop"
+    )
+
+  knitr::kable(
+    summary_tbl,
+    caption = "Table 1: Dataset Overview – Cleaned Stock Data",
+    col.names = c("Ticker", "Start Date", "End Date",
+                  "Rows", "Min Close ($)", "Max Close ($)", "Mean Close ($)")
+  )
+}
+```
+
+---
+
+# Data Cleaning
+
+The raw CSV files were processed through the following steps:
+
+1. **Date conversion** — The `Date` column was coerced to R's `Date` class.  
+2. **Column selection** — Only `Date`, `Open`, `High`, `Low`, `Close`, and `Volume` were retained.  
+3. **Missing value removal** — Rows containing any `NA` values were removed using `complete.cases()`.  
+4. **Duplicate removal** — Rows with duplicate dates were dropped (first occurrence kept).  
+5. **Sorting** — Data was sorted chronologically in ascending order.  
+6. **Type enforcement** — OHLCV columns were coerced to `numeric`.
+
+```{r cleaning_summary}
+if (nrow(all_stocks) > 0) {
+  na_check <- all_stocks %>%
+    group_by(Ticker) %>%
+    summarise(
+      Total_Rows    = n(),
+      NA_Values     = sum(is.na(across(where(is.numeric)))),
+      Dup_Dates     = sum(duplicated(Date)),
+      .groups       = "drop"
+    )
+
+  knitr::kable(
+    na_check,
+    caption = "Table 2: Post-Cleaning Data Quality Summary",
+    col.names = c("Ticker", "Total Rows", "Remaining NAs", "Duplicate Dates")
+  )
+}
+```
+
+---
+
+# Visualization
+
+## Individual Closing Price Trends
+
+The following plots show closing price trends for each stock over the analysis window.
+
+```{r closing_price_individual, fig.height=4}
+stock_colors <- c(AAPL = "#1f77b4", TSLA = "#d62728",
+                  GOOG = "#2ca02c", AMZN = "#ff7f0e")
+
+for (ticker in stocks) {
+  df_t <- filter(all_stocks, Ticker == ticker)
+  if (nrow(df_t) == 0) next
+
+  p <- ggplot(df_t, aes(x = Date, y = Close)) +
+    geom_line(color = stock_colors[ticker], linewidth = 0.8) +
+    geom_smooth(method = "loess", se = FALSE, color = "grey40",
+                linetype = "dashed", linewidth = 0.5) +
+    scale_x_date(date_labels = "%b %Y", date_breaks = "3 months") +
+    scale_y_continuous(labels = dollar_format()) +
+    labs(
+      title   = paste(ticker, "– Closing Price Over Time"),
+      x       = "Date",
+      y       = "Close Price (USD)",
+      caption = "Source: Yahoo Finance via quantmod"
+    ) +
+    theme_minimal(base_size = 12) +
+    theme(axis.text.x = element_text(angle = 45, hjust = 1),
+          plot.title  = element_text(face = "bold"),
+          panel.grid.minor = element_blank())
+
+  print(p)
+}
+```
+
+## Combined Closing Price Comparison
+
+```{r closing_price_combined}
+if (nrow(all_stocks) > 0) {
+  ggplot(all_stocks, aes(x = Date, y = Close, color = Ticker)) +
+    geom_line(linewidth = 0.75, alpha = 0.9) +
+    scale_color_manual(values = stock_colors) +
+    scale_x_date(date_labels = "%b %Y", date_breaks = "3 months") +
+    scale_y_continuous(labels = dollar_format()) +
+    labs(
+      title   = "Closing Price Comparison – AAPL, TSLA, GOOG, AMZN",
+      x       = "Date",
+      y       = "Close Price (USD)",
+      color   = "Stock",
+      caption = "Source: Yahoo Finance via quantmod"
+    ) +
+    theme_minimal(base_size = 12) +
+    theme(axis.text.x      = element_text(angle = 45, hjust = 1),
+          plot.title        = element_text(face = "bold"),
+          panel.grid.minor  = element_blank(),
+          legend.position   = "top")
+}
+```
+
+---
+
+# ROI Comparison
+
+Return on Investment (ROI) is calculated relative to the **first closing price** in the dataset:
+
+$$\text{ROI}(\%) = \frac{\text{Close}_t - \text{Close}_0}{\text{Close}_0} \times 100$$
+
+```{r roi_calculation}
+if (nrow(all_stocks) > 0) {
+  roi_df <- all_stocks %>%
+    group_by(Ticker) %>%
+    arrange(Date) %>%
+    mutate(ROI = ((Close - first(Close)) / first(Close)) * 100) %>%
+    ungroup()
+}
+```
+
+## ROI Trend Plot
+
+```{r roi_plot}
+if (exists("roi_df") && nrow(roi_df) > 0) {
+  ggplot(roi_df, aes(x = Date, y = ROI, color = Ticker)) +
+    geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+    geom_line(linewidth = 1.0, alpha = 0.9) +
+    scale_color_manual(values = stock_colors) +
+    scale_x_date(date_labels = "%b %Y", date_breaks = "3 months") +
+    scale_y_continuous(labels = function(x) paste0(x, "%")) +
+    labs(
+      title   = "ROI (%) Comparison – AAPL, TSLA, GOOG, AMZN",
+      x       = "Date",
+      y       = "Return on Investment (%)",
+      color   = "Stock",
+      caption = "Source: Yahoo Finance via quantmod"
+    ) +
+    theme_minimal(base_size = 12) +
+    theme(axis.text.x      = element_text(angle = 45, hjust = 1),
+          plot.title        = element_text(face = "bold"),
+          panel.grid.minor  = element_blank(),
+          legend.position   = "top")
+}
+```
+
+## Final ROI Summary Table
+
+```{r roi_summary_table}
+if (exists("roi_df") && nrow(roi_df) > 0) {
+  roi_summary <- roi_df %>%
+    group_by(Ticker) %>%
+    summarise(
+      Start_Price = round(first(Close), 2),
+      End_Price   = round(last(Close), 2),
+      Final_ROI   = round(last(ROI), 2),
+      Max_ROI     = round(max(ROI), 2),
+      Min_ROI     = round(min(ROI), 2),
+      Volatility  = round(sd(ROI), 2),
+      .groups     = "drop"
+    ) %>%
+    arrange(desc(Final_ROI))
+
+  knitr::kable(
+    roi_summary,
+    caption = "Table 3: Final ROI Summary by Stock",
+    col.names = c("Ticker", "Start Price ($)", "End Price ($)",
+                  "Final ROI (%)", "Max ROI (%)", "Min ROI (%)", "ROI Std Dev (%)")
+  )
+}
+```
+
+---
+
+# Conclusion
+
+This report provided a data-driven, statistical analysis of four major technology stocks from January 2022 onward.  
+
+Key takeaways:
+
+- **Closing price trends** reveal the market cycles each stock experienced over the analysis window.
+- **ROI comparison** offers a normalized view of performance, making stocks with very different price levels directly comparable.
+- **Volatility** (ROI standard deviation) highlights which stocks carried more risk over the period.
+
+All analysis was performed using open-source R packages (`quantmod`, `ggplot2`, `dplyr`) with data sourced from Yahoo Finance. No machine learning or predictive modelling was applied.
+
+---
+
+*Report generated on `r format(Sys.Date(), "%B %d, %Y")`.*
